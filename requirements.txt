@@ -1,5 +1,5 @@
 ->> model(flask)
--> pip install flask flask-cors torch torchvision transformers pillow opencv-python ultralytics
+-> pip install flask flask-cors opencv-python ultralytics
 
 ->> app, web, backend
 -> npm install

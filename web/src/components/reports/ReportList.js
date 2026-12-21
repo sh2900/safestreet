@@ -44,6 +44,7 @@ const ReportList = () => {
                 style={{ width: '100%', borderRadius: '6px' }}
               />
               <h4>{report.damageType}</h4>
+              {report.location && <p><strong>Location:</strong> {report.location}</p>}
               <p><strong>Severity:</strong> {report.severity}</p>
               <p><strong>Priority:</strong> {report.priority}</p>
               <p><strong>Email:</strong> {report.email}</p>

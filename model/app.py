@@ -13,21 +13,43 @@ CORS(app) # Allows other web pages to make requests to your app
 # === CONFIG & MODEL LOADING ===
 # Get the directory where this script is located
 basedir = os.path.abspath(os.path.dirname(__file__))
-# Define the path to your YOLOv8 model - using a more flexible relative path
-MODEL_PATH = os.path.join(basedir, 'best (1).pt')
+# The trained model
+MODEL_PATH = os.path.join(basedir, 'best.pt')
 
-print(f"--- Loading YOLOv8 model from: {MODEL_PATH} ---")
-# Load your custom-trained YOLOv8 model
-try:
-    if os.path.exists(MODEL_PATH):
-        model = YOLO(MODEL_PATH)
-        print("--- Model loaded successfully! ---")
-    else:
-        print(f"!!! WARNING: Model file not found at {MODEL_PATH}. Prediction will fail. !!!")
-        model = None
-except Exception as e:
-    print(f"!!! ERROR loading model: {e} !!!")
-    model = None
+# The backend only accepts these names
+CLASS_NAMES = ["Longitudinal Crack", "Transverse Crack", "Alligator Crack", "Pothole"]
+
+# Models trained on the raw RDD labels answer with codes instead
+RDD_CODES = {
+    "D00": "Longitudinal Crack", "D01": "Longitudinal Crack",
+    "D10": "Transverse Crack", "D11": "Transverse Crack",
+    "D20": "Alligator Crack",
+    "D40": "Pothole",  # RDD also puts rutting, bumps and separation here
+}
+# Faded road paint, not road damage
+IGNORED_CODES = {"D43", "D44"}
+
+def load_model(path):
+    """Returns (model, None), or (None, reason) if there is no usable model."""
+    if not os.path.exists(path):
+        return None, f"Model file not found: {path}. Run train.py first."
+    try:
+        loaded = YOLO(path)
+    except Exception as e:
+        return None, f"Could not load the model: {e}"
+    unknown = set(loaded.names.values()) - set(CLASS_NAMES) - set(RDD_CODES) - IGNORED_CODES
+    if unknown:
+        return None, f"Wrong model: it has unknown classes {sorted(unknown)}."
+    return loaded, None
+
+model, model_error = load_model(MODEL_PATH)
+print(f"!!! {model_error} !!!" if model_error else f"--- Model loaded from {MODEL_PATH} ---")
+
+@app.before_request
+def require_model():
+    # Without a model, refuse the request. Never invent a result.
+    if request.method == "POST" and model is None:
+        return jsonify({"error": model_error}), 503
 
 # Define Severity Thresholds (in pixels squared) for our rule-based logic
 LOW_AREA_THRESHOLD = 5000
@@ -36,25 +58,7 @@ HIGH_AREA_THRESHOLD = 20000
 def run_yolo_prediction(image_path):
     """
     Runs YOLOv8 model on an image and applies rule-based severity.
-    If the model is not loaded (weights missing), it returns a mock detection.
     """
-    if model is None:
-        import random
-        classes = ["Longitudinal Crack", "Transverse Crack", "Alligator Crack", "Pothole"]
-        severities = ["Low", "Medium", "High"]
-        
-        chosen_class = random.choice(classes)
-        chosen_severity = random.choice(severities)
-        
-        print(f"--- Model weights missing. Returning MOCK prediction: {chosen_class} ({chosen_severity}) ---")
-        return [{
-            'class_name': chosen_class,
-            'severity': chosen_severity,
-            'confidence': round(random.uniform(0.7, 0.99), 2),
-            'bbox_pixels': [random.randint(50, 150), random.randint(50, 150), random.randint(200, 400), random.randint(200, 400)],
-            'area': 40000
-        }]
-        
     results = model.predict(image_path)
     
     detections = []
@@ -63,6 +67,9 @@ def run_yolo_prediction(image_path):
             x1, y1, x2, y2 = [round(c) for c in box.xyxy[0].tolist()]
             class_id = int(box.cls[0])
             class_name = model.names[class_id]
+            if class_name in IGNORED_CODES:
+                continue
+            class_name = RDD_CODES.get(class_name, class_name)
             confidence = round(float(box.conf[0]), 2)
             
             box_area = (x2 - x1) * (y2 - y1)
@@ -102,7 +109,7 @@ def analyze_json():
         os.remove(temp_path) # Clean up the temp file
 
     if not detections:
-        return jsonify({"summary": "No road damage detected."})
+        return jsonify({"damage_detected": False, "summary": "No road damage detected."})
 
     # For this endpoint, we'll return the details of the largest detection
     main_detection = max(detections, key=lambda x: x['area'])
