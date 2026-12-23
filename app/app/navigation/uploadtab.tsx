@@ -20,6 +20,7 @@ import { Colors } from '../../constants/Colors';
 import { LocationData, UploadItem } from '../../context/UploadContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
+import { API_URL } from '../../config/api';
 
 const { width, height } = Dimensions.get('window');
 
@@ -176,7 +177,7 @@ const UploadTab = () => {
       formData.append('email', userEmail);
 
       const response = await axios.post(
-        'http://localhost:5000/upload-and-analyze',
+        `${API_URL}/upload-and-analyze`,
         formData,
         {
           headers: {

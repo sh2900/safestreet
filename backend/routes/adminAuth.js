@@ -4,20 +4,20 @@ require("dotenv").config();
 
 const router = express.Router();
 
-const JWT_SECRET = process.env.JWT_SECRET || "safesecret";
-
-/*
-  Simple Admin Credentials
-  (For demo / project use)
-*/
-const adminEmail = "safestreetps@gmail.com";
-const adminPassword = "safestreet123";
+/* The admin login is set in backend/.env, never in the code (see .env.example) */
+const { ADMIN_EMAIL, ADMIN_PASSWORD, JWT_SECRET } = process.env;
 
 /* ===================== ADMIN LOGIN ===================== */
 router.post("/admin-login", (req, res) => {
+  // Refuse every login until all three are set, so there is no default to guess
+  if (!ADMIN_EMAIL || !ADMIN_PASSWORD || !JWT_SECRET) {
+    console.error("Admin login is off: set ADMIN_EMAIL, ADMIN_PASSWORD and JWT_SECRET in backend/.env");
+    return res.status(503).json({ message: "Admin login is not set up" });
+  }
+
   const { email, password } = req.body;
 
-  if (email === adminEmail && password === adminPassword) {
+  if (email === ADMIN_EMAIL && password === ADMIN_PASSWORD) {
     const token = jwt.sign({ email, role: "admin" }, JWT_SECRET, {
       expiresIn: "7d",
     });
@@ -25,7 +25,7 @@ router.post("/admin-login", (req, res) => {
     return res.status(200).json({
       user: {
         fullName: "Admin",
-        email: adminEmail,
+        email: ADMIN_EMAIL,
         role: "admin",
       },
       token,

@@ -36,7 +36,7 @@ const Profile = () => {
   useEffect(() => {
     if (user) {
       setForm({
-        name: user.name || "",
+        name: user.name || user.fullName || "",
         email: user.email || "",
         phone: user.profile?.phone || "",
         location: user.profile?.location || "",

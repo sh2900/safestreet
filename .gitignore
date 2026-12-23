@@ -143,3 +143,6 @@ yolo11*.pt
 
 # Environment config
 .env
+
+# Photos saved by the backend: never commit these
+backend/public/uploads/

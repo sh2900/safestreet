@@ -5,7 +5,7 @@ import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { Colors } from '../../constants/Colors';
 import { useClientOnlyValue } from '../../components/useClientOnlyValue';
 
-function TabBarIcon({ name, color }: { name: any; color: string }) {
+function TabBarIcon({ name, color }: { name: any; color: any }) {
   return <FontAwesome name={name} size={24} color={color} />;
 }
 

@@ -274,7 +274,7 @@ export default function SettingsTabScreen() {
       animationType="slide"
       transparent={true}
       visible={showDeleteModal}
-      onRequestClose={() => !isDeleting && setShowDeleteModal(false)}
+      onRequestClose={() => { if (!isDeleting) setShowDeleteModal(false); }}
     >
       <View style={styles.modalOverlay}>
         <View style={[styles.deleteModalContent, { backgroundColor: theme.cardBackground }]}>
