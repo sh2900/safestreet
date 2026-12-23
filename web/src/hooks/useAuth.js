@@ -57,6 +57,12 @@ export const AuthProvider = ({ children }) => {
     navigate("/login");
   };
 
+  /* PROFILE: kept in this browser only */
+  const updateUser = (updated) => {
+    localStorage.setItem(USER_KEY, JSON.stringify(updated));
+    setUser(updated);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -64,6 +70,7 @@ export const AuthProvider = ({ children }) => {
         isAuthenticated: !!user,
         login,
         logout,
+        updateUser,
       }}
     >
       {!loading && children}

@@ -1,10 +1,5 @@
 import { useRouter } from 'expo-router';
 
-const router = useRouter();
-console.log('🔗 router object:', router);
-
-console.log('🧪 LoginScreen rendering...');
-
 import React, { useState } from 'react';
 import {
   View,
@@ -27,6 +22,7 @@ import { useColorScheme } from 'react-native';
 
 
 import { Colors } from '../../constants/Colors';
+import { API_URL } from '../../config/api';
 // import { useColorScheme } from 'react-native'; // ✅ FIXED
 
 interface LoginData {
@@ -35,6 +31,7 @@ interface LoginData {
 }
 
 export default function LoginScreen() {
+  const router = useRouter();
   const colorScheme = useColorScheme(); // ✅ Native hook
   const isDark = colorScheme === 'dark';
   const theme = isDark ? Colors.dark : Colors.light;
@@ -68,7 +65,7 @@ export default function LoginScreen() {
     setIsLoading(true);
     try {
 
-      const response = await fetch('http://localhost:5000/api/auth/login', {
+      const response = await fetch(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -84,7 +81,7 @@ export default function LoginScreen() {
       if (response.ok) {
         await AsyncStorage.setItem('userToken', data.token);
         await AsyncStorage.setItem('userData', JSON.stringify(data.user));
-        router.replace('/navigation');
+        router.replace('/navigation/uploadtab');
       } else {
         Alert.alert('Login Failed', data.message || 'Invalid credentials');
       }
@@ -101,7 +98,7 @@ export default function LoginScreen() {
 
       // await AsyncStorage.setItem('userToken', 'mock_token_' + Date.now());
       // await AsyncStorage.setItem('userData', JSON.stringify(mockUser));
-      // router.replace('/navigation');
+      // router.replace('/navigation/uploadtab');
     } catch (error) {
       console.error('Login error:', error);
       Alert.alert('Error', 'Login failed. Please try again.');

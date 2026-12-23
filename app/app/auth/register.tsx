@@ -17,6 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '../../constants/Colors';
 // import { useColorScheme } from '@/components/useColorScheme';
 import { useColorScheme } from 'react-native';
+import { API_URL } from '../../config/api';
 
 //import { useColorScheme } from '../../components/useColorScheme';
 
@@ -93,8 +94,7 @@ export default function RegisterScreen() {
     try {
       console.log("Sending request...");
       // TODO: Replace with actual API endpoint
-      const response = await fetch('http://localhost:5000/api/auth/register', {
-      //const response = await fetch('YOUR_BACKEND_URL/api/auth/register', {
+      const response = await fetch(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -114,7 +114,7 @@ export default function RegisterScreen() {
         // Store user token and data
         await AsyncStorage.setItem('userToken', data.token);
         await AsyncStorage.setItem('userData', JSON.stringify(data.user));
-        router.replace('/navigation');
+        router.replace('/navigation/uploadtab');
       } else {
         Alert.alert('Registration Failed', data.message || 'Please try again');
       }

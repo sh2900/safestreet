@@ -54,7 +54,6 @@ const SEVERITY_LABELS = ["Low", "Medium", "High"];
 
 /* ===================== MULTER ===================== */
 const memoryUpload = multer({ storage: multer.memoryStorage() });
-const diskUpload = multer({ dest: "public/uploads/" });
 
 /* ===================== HELPERS ===================== */
 const MODEL_URL = "http://localhost:5001";
@@ -212,6 +211,7 @@ app.get("/api/images/reports", async (req, res) => {
         damageType: r.damageType,
         severity: r.severity,
         priority: r.priority,
+        status: r.status || "Pending",
         createdAt: r.createdAt,
         image: `/reports/${r._id}/image`,
         description: r.description,
@@ -237,29 +237,43 @@ app.patch("/api/repairs/:id/complete", async (req, res) => {
 
   if (!repair) return res.status(404).json({ message: "Repair not found" });
 
+  // Keep the report in step, so Analytics shows it as resolved
+  await Report.findByIdAndUpdate(repair.reportId, { status: "Resolved" });
+
   await sendResolvedEmail(repair.email, repair.reportId);
   res.json(repair);
 });
 
 /* ===================== ANALYZE ONLY ===================== */
-app.post("/analyze-only", diskUpload.single("image"), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res
-        .status(400)
-        .json({ success: false, message: "No image uploaded" });
-    }
+// For the dashboard's AI Analysis page: shows the result, saves and emails nothing
+app.post("/analyze-only", memoryUpload.single("image"), async (req, res) => {
+  if (!req.file) {
+    return res
+      .status(400)
+      .json({ success: false, message: "No image uploaded" });
+  }
 
-    fs.unlinkSync(req.file.path);
+  try {
+    const { data } = await askModel("/analyze/json", req.file);
+    const annotated = await askModel("/analyze/annotate", req.file, {
+      responseType: "arraybuffer",
+    });
+    const type = annotated.headers["content-type"] || "image/png";
 
     res.json({
       success: true,
-      message: "Image uploaded successfully",
+      prediction:
+        data.damage_detected === false
+          ? { type: "No damage found", severity: "None" }
+          : { type: data.type, severity: data.severity },
+      annotatedImage: `data:${type};base64,${Buffer.from(annotated.data).toString("base64")}`,
     });
-  } catch {
-    res
-      .status(500)
-      .json({ success: false, message: "Please upload a valid road image." });
+  } catch (err) {
+    console.error("❌ Analyze-only error:", err.message);
+    res.status(500).json({
+      success: false,
+      message: "Analysis failed. Check that the model server is running.",
+    });
   }
 });
 

@@ -17,7 +17,7 @@ import LocationOnIcon from '@mui/icons-material/LocationOn';
 import BuildIcon from '@mui/icons-material/Build';
 import AssessmentIcon from '@mui/icons-material/Assessment';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import { api } from '../utils/api';
+import { getAllReports } from '../utils/api';
 
 // Professional color palette
 const colors = {
@@ -72,16 +72,19 @@ function Analytics() {
             startDate.setDate(endDate.getDate() - 7);
         }
 
-        // Fetch reports within date range
-        const response = await api.get('/damage/reports', {
-          params: {
-            startDate: startDate.toISOString(),
-            endDate: endDate.toISOString()
-          }
-        });
+        // Fetch all reports and keep the ones in the date range.
+        // The "zone" is the location rounded to about 1 km.
+        const reports = (await getAllReports())
+          .filter(r => new Date(r.createdAt) >= startDate && new Date(r.createdAt) <= endDate)
+          .map(r => ({
+            ...r,
+            region: r.location
+              ? r.location.split(',').map(n => Number(n).toFixed(2)).join(', ')
+              : 'Unknown'
+          }));
 
         // Process data for different charts
-        const processedData = processReportsData(response, startDate, endDate);
+        const processedData = processReportsData(reports, startDate, endDate);
         setAnalyticsData(processedData);
       } catch (err) {
         console.error('Error fetching analytics:', err);
