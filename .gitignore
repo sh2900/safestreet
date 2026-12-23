@@ -134,14 +134,12 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
-<<<<<<< HEAD
-=======
 
-# Model files
-model/best_damage_vit_model (2).pth
-model/road_classifier.pth
+# Training data and outputs. model/best.pt is deliberately not ignored.
+model/data/
+model/runs/
+yolov8*.pt
+yolo11*.pt
 
 # Environment config
 .env
-
->>>>>>> back

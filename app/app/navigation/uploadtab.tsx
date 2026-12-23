@@ -187,18 +187,19 @@ const UploadTab = () => {
       );
 
       const predictionData = response.data;
+      const noDamage = predictionData.damage_detected === false;
 
       setSummary(predictionData.summary || 'No summary available');
-      setDamageType(predictionData.damage_type || 'Unknown');
-      setSeverityLabel(predictionData.severity_label || 'Unknown');
+      setDamageType(noDamage ? 'None' : predictionData.damage_type || 'Unknown');
+      setSeverityLabel(noDamage ? 'None' : predictionData.severity_label || 'Unknown');
 
       updateUploadStatus(uploadItem.timestamp, 'success', {
-        repairStatus: predictionData.severity_label || 'In Progress',
+        repairStatus: noDamage ? 'No damage' : predictionData.severity_label || 'In Progress',
         aiSummary: predictionData.summary || 'No summary available',
         reportId: predictionData.reportId || null,
       });
 
-      Alert.alert('Success!', 'Image uploaded successfully');
+      Alert.alert('Success!', noDamage ? 'No road damage found, so nothing was reported.' : 'Image uploaded successfully');
       clearCurrentUpload();
     } catch (error: any) {
       updateUploadStatus(uploadItem.timestamp, 'failed', {});

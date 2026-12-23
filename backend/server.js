@@ -7,9 +7,7 @@ const path = require("path");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
-const stream = require("stream");
 const { v4: uuidv4 } = require("uuid");
-const reportRoutes = require("./routes/reports");
 
 
 const sendSeverityAlert = require("./mailer").sendSeverityAlert;
@@ -29,7 +27,6 @@ const app = express();
 /* ===================== MIDDLEWARE ===================== */
 app.use(cors({ origin: "*" }));
 app.use(express.json());
-app.use("/reports", reportRoutes);
 app.use("/uploads", express.static("public/uploads"));
 app.use(express.urlencoded({ extended: true }));
 
@@ -59,6 +56,35 @@ const SEVERITY_LABELS = ["Low", "Medium", "High"];
 const memoryUpload = multer({ storage: multer.memoryStorage() });
 const diskUpload = multer({ dest: "public/uploads/" });
 
+/* ===================== HELPERS ===================== */
+const MODEL_URL = "http://localhost:5001";
+
+const askModel = (endpoint, file, options = {}) => {
+  const form = new FormData();
+  form.append("image", file.buffer, {
+    filename: file.originalname || "upload.jpg",
+    contentType: file.mimetype || "image/jpeg",
+  });
+  return axios.post(`${MODEL_URL}${endpoint}`, form, {
+    headers: form.getHeaders(),
+    timeout: 50000,
+    ...options,
+  });
+};
+
+// The app sends location as a JSON string: {"latitude": .., "longitude": ..}
+const formatLocation = (raw) => {
+  try {
+    const { latitude, longitude } = JSON.parse(raw);
+    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+      return `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+    }
+  } catch {
+    // no location, or not valid JSON
+  }
+  return undefined;
+};
+
 /* ===================== TEST ROUTE ===================== */
 app.get("/", (req, res) => {
   res.send("🚀 SafeStreet Backend Running");
@@ -73,120 +99,89 @@ app.post(
       return res.status(400).json({ error: "No file uploaded" });
     }
 
-    const readableStream = new stream.PassThrough();
-    readableStream.end(req.file.buffer);
-
-    const form1 = new FormData();
-    form1.append("image", readableStream, {
-      filename: req.file.originalname || "upload.jpg",
-      contentType: req.file.mimetype || "image/jpeg",
-    });
-
     try {
-      const imageResponse = await axios.post(
-        "http://localhost:5001/analyze/annotate",
-        form1,
-        {
-          headers: form1.getHeaders(),
-          responseType: "stream",
-          timeout: 15000,
-        }
+      const { data } = await askModel("/analyze/json", req.file);
+
+      // A clean road is a normal result: nothing to save or email
+      if (data.damage_detected === false) {
+        return res.json({
+          damage_detected: false,
+          summary: data.summary,
+          image_url: null,
+        });
+      }
+
+      const { type, severity, bbox_pixels, summary } = data;
+      const predictedClass = CLASS_LABELS.indexOf(type);
+      const severityIndex = SEVERITY_LABELS.indexOf(severity);
+
+      if (predictedClass === -1 || severityIndex === -1) {
+        return res.status(400).json({ error: "Invalid model output" });
+      }
+
+      const annotated = await askModel("/analyze/annotate", req.file, {
+        responseType: "arraybuffer",
+      });
+      const annotatedImageBuffer = Buffer.from(annotated.data);
+      const filename = `annotated_${Date.now()}.png`;
+      await fs.promises.writeFile(
+        path.join(__dirname, "public/uploads", filename),
+        annotatedImageBuffer
       );
 
-      const filename = `annotated_${Date.now()}.png`;
-      const savePath = path.join(__dirname, "public/uploads", filename);
-      const writer = fs.createWriteStream(savePath);
+      const email = req.body.email || "user@example.com";
 
-      imageResponse.data.pipe(writer);
+      const report = await Report.create({
+        reportId: `rep_${uuidv4()}`,
+        location: formatLocation(req.body.location),
+        email,
+        damageType: type,
+        severity,
+        priority:
+          severity === "High"
+            ? "High"
+            : severity === "Medium"
+            ? "Medium"
+            : "Low",
+        description: summary || `Detected ${type} with ${severity} severity.`,
+        imageData: annotatedImageBuffer,
+        contentType: "image/png",
+        createdAt: new Date(),
+      });
 
-      writer.on("finish", async () => {
-        const form2 = new FormData();
-        form2.append("image", req.file.buffer, {
-          filename: req.file.originalname,
-          contentType: req.file.mimetype,
-        });
+      await Repair.create({
+        reportId: report._id,
+        email,
+        status: "pending",
+      });
 
-        try {
-          const jsonResponse = await axios.post(
-            "http://localhost:5001/analyze/json",
-            form2,
-            {
-              headers: form2.getHeaders(),
-              timeout: 50000,
-            }
-          );
-
-          const { type, severity, bbox_pixels, summary } = jsonResponse.data;
-          const bbox = bbox_pixels;
-
-          const predictedClass = CLASS_LABELS.indexOf(type);
-          const severityIndex = SEVERITY_LABELS.indexOf(severity);
-
-          if (predictedClass === -1 || severityIndex === -1) {
-            return res
-              .status(400)
-              .json({ error: "Invalid model output" });
-          }
-
-          const annotatedImageBuffer = fs.readFileSync(savePath);
-          const email = req.body.email || "user@example.com";
-
-          const report = await Report.create({
-            reportId: `rep_${uuidv4()}`,
-            email,
-            damageType: type,
-            severity,
-            priority:
-              severity === "High"
-                ? "High"
-                : severity === "Medium"
-                ? "Medium"
-                : "Low",
-            description:
-              summary || `Detected ${type} with ${severity} severity.`,
-            imageData: annotatedImageBuffer,
+      try {
+        await sendSeverityAlert({
+          damageType: type,
+          severityLabel: severity,
+          file: {
+            buffer: annotatedImageBuffer,
+            filename,
             contentType: "image/png",
-            createdAt: new Date(),
-          });
+          },
+        });
+      } catch (mailErr) {
+        console.error("❌ Email error:", mailErr.message);
+      }
 
-          await Repair.create({
-            reportId: report._id,
-            email,
-            status: "pending",
-          });
-
-          try {
-            await sendSeverityAlert({
-              damageType: type,
-              severityLabel: severity,
-              file: {
-                buffer: annotatedImageBuffer,
-                filename,
-                contentType: "image/png",
-              },
-            });
-          } catch (mailErr) {
-            console.error("❌ Email error:", mailErr.message);
-          }
-
-          res.json({
-            predicted_class: predictedClass,
-            damage_type: type,
-            severity: severityIndex,
-            severity_label: severity,
-            bbox,
-            summary:
-              summary || `Detected ${type} with ${severity} severity.`,
-            image_url: `/reports/${report._id}/image`,
-          });
-        } catch (err) {
-          console.error("❌ JSON analysis error:", err.message);
-          res.status(500).json({ error: "JSON analysis failed" });
-        }
+      res.json({
+        damage_detected: true,
+        predicted_class: predictedClass,
+        damage_type: type,
+        severity: severityIndex,
+        severity_label: severity,
+        bbox: bbox_pixels,
+        summary: summary || `Detected ${type} with ${severity} severity.`,
+        image_url: `/reports/${report._id}/image`,
       });
     } catch (err) {
-      console.error("❌ Annotation error:", err.message);
-      res.status(500).json({ error: "Annotation failed" });
+      console.error("❌ Analysis error:", err.message);
+      res.status(500).json({ error: "Analysis failed" });
     }
   }
 );
@@ -213,6 +208,7 @@ app.get("/api/images/reports", async (req, res) => {
       reports.map(r => ({
         id: r._id,
         email: r.email,
+        location: r.location,
         damageType: r.damageType,
         severity: r.severity,
         priority: r.priority,
